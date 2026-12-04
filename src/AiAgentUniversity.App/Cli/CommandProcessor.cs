@@ -130,10 +130,10 @@ public class CommandProcessor
             if (info is null)
                 return CommandResult.Ok($"По запросу «{query}» ничего не найдено во внешнем справочнике.");
 
-            var brand      = string.IsNullOrWhiteSpace(info.Brand)      ? "—" : info.Brand;
+            var brand = string.IsNullOrWhiteSpace(info.Brand) ? "—" : info.Brand;
             var nutriscore = string.IsNullOrWhiteSpace(info.Nutriscore) ? "—" : info.Nutriscore.ToUpperInvariant();
-            var category   = string.IsNullOrWhiteSpace(info.Categories) ? "—" : info.Categories;
-            var quantity   = string.IsNullOrWhiteSpace(info.Quantity)   ? "—" : info.Quantity;
+            var category = string.IsNullOrWhiteSpace(info.Categories) ? "—" : info.Categories;
+            var quantity = string.IsNullOrWhiteSpace(info.Quantity) ? "—" : info.Quantity;
 
             return CommandResult.Ok(
                 $"Найдено: «{info.Name}» — бренд: {brand}, категория: {category}, " +

@@ -1,5 +1,3 @@
-using System.Net.Http;
-
 namespace AiAgentUniversity.Tests;
 
 public sealed class MockHttpMessageHandler : HttpMessageHandler

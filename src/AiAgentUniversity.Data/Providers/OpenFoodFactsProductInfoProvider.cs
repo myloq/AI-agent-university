@@ -1,4 +1,3 @@
-using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AiAgentUniversity.Domain.Exceptions;
@@ -106,10 +105,10 @@ public sealed class OpenFoodFactsProductInfoProvider : IProductInfoProvider
 
     private sealed class ProductDto
     {
-        [JsonPropertyName("product_name")]     public string? ProductName { get; set; }
-        [JsonPropertyName("brands")]           public string? Brands { get; set; }
+        [JsonPropertyName("product_name")] public string? ProductName { get; set; }
+        [JsonPropertyName("brands")] public string? Brands { get; set; }
         [JsonPropertyName("nutriscore_grade")] public string? NutriscoreGrade { get; set; }
-        [JsonPropertyName("categories")]       public string? Categories { get; set; }
-        [JsonPropertyName("quantity")]         public string? Quantity { get; set; }
+        [JsonPropertyName("categories")] public string? Categories { get; set; }
+        [JsonPropertyName("quantity")] public string? Quantity { get; set; }
     }
 }

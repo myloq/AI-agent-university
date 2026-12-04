@@ -2,7 +2,6 @@ using System.Net;
 using System.Text;
 using AiAgentUniversity.Data.Providers;
 using AiAgentUniversity.Domain.Exceptions;
-using AiAgentUniversity.Domain.Interfaces;
 
 namespace AiAgentUniversity.Tests;
 
