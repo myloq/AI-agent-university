@@ -1,4 +1,6 @@
 using System.Globalization;
+using AiAgentUniversity.Domain.Exceptions;
+using AiAgentUniversity.Domain.Interfaces;
 using AiAgentUniversity.Domain.Services;
 
 namespace AiAgentUniversity.App.Cli;
@@ -7,10 +9,15 @@ public class CommandProcessor
 {
     private static readonly string[] DateFormats = { "yyyy-MM-dd", "dd.MM.yyyy", "dd/MM/yyyy" };
     private readonly ProductService _service;
+    private readonly IProductInfoProvider _productInfoProvider;
 
-    public CommandProcessor(ProductService service) => _service = service;
+    public CommandProcessor(ProductService service, IProductInfoProvider productInfoProvider)
+    {
+        _service = service;
+        _productInfoProvider = productInfoProvider;
+    }
 
-    public CommandResult Execute(ParsedCommand cmd)
+    public async Task<CommandResult> ExecuteAsync(ParsedCommand cmd)
     {
         try
         {
@@ -25,6 +32,7 @@ public class CommandProcessor
                 "category" => Category(cmd.Args),
                 "find" => Find(cmd.Args),
                 "consume" => Consume(cmd.Args),
+                "lookup" => await LookupAsync(cmd.Args),
                 _ => CommandResult.Error($"неизвестная команда «{cmd.Name}». Введите `help`."),
             };
         }
@@ -42,6 +50,7 @@ public class CommandProcessor
         "  category <категория>                             — продукты выбранной категории",
         "  find <подстрока>                                 — поиск по названию",
         "  consume <id> <кол-во>                            — списать",
+        "  lookup <название>                                — найти продукт во внешнем справочнике Open Food Facts",
         "  help                                             — эта справка",
         "  exit | quit                                      — завершить работу");
 
@@ -108,12 +117,52 @@ public class CommandProcessor
         return CommandResult.Ok(message);
     }
 
+    private async Task<CommandResult> LookupAsync(IReadOnlyList<string> args)
+    {
+        var query = string.Join(' ', args).Trim();
+        if (string.IsNullOrWhiteSpace(query))
+            return CommandResult.Error("использование: lookup <название>");
+
+        try
+        {
+            var info = await _productInfoProvider.LookupAsync(query).ConfigureAwait(false);
+
+            if (info is null)
+                return CommandResult.Ok($"По запросу «{query}» ничего не найдено во внешнем справочнике.");
+
+            var brand      = string.IsNullOrWhiteSpace(info.Brand)      ? "—" : info.Brand;
+            var nutriscore = string.IsNullOrWhiteSpace(info.Nutriscore) ? "—" : info.Nutriscore.ToUpperInvariant();
+            var category   = string.IsNullOrWhiteSpace(info.Categories) ? "—" : info.Categories;
+            var quantity   = string.IsNullOrWhiteSpace(info.Quantity)   ? "—" : info.Quantity;
+
+            return CommandResult.Ok(
+                $"Найдено: «{info.Name}» — бренд: {brand}, категория: {category}, " +
+                $"Nutri-Score: {nutriscore}, объём/вес: {quantity}.");
+        }
+        catch (ApiTimeoutException)
+        {
+            return CommandResult.Error("превышено время ожидания ответа от API. Попробуйте позже.");
+        }
+        catch (ApiNetworkException ex)
+        {
+            return CommandResult.Error($"сетевая ошибка: {ex.Message}");
+        }
+        catch (ApiStatusException ex)
+        {
+            return CommandResult.Error($"{ex.Message} Попробуйте позже.");
+        }
+        catch (ApiInvalidResponseException ex)
+        {
+            return CommandResult.Error($"некорректный ответ API: {ex.Message}");
+        }
+    }
+
     private static bool TryParseQuantity(string raw, out decimal value)
     {
         var normalized = raw.Replace(',', '.');
-
         return decimal.TryParse(normalized, NumberStyles.Number, CultureInfo.InvariantCulture, out value);
     }
+
     private static string DescribeDays(int days) => days switch
     {
         < 0 => "просрочено",
