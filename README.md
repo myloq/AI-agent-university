@@ -84,6 +84,7 @@
 | `category <категория>` | Показать продукты выбранной категории. |
 | `find <подстрока>` | Поиск продукта по названию. |
 | `consume <id> <кол-во>` | Списать продукт (использовано/выброшено). |
+| `lookup <название>` | Найти продукт во внешнем справочнике Open Food Facts. |
 | `help` | Показать справку. |
 
 ## Архитектура проекта
@@ -98,28 +99,61 @@
 
 Состояние хранится в JSON-файле data.json в рабочем каталоге. После каждой команды, изменяющей данные (add, consume), файл перезаписывается. При запуске данные считываются обратно. Файл исключён из Git через .gitignore, так как содержит пользовательские данные. Некорректные числовые значения (NaN, Infinity) отсекаются на этапе парсинга и не повреждают состояние.
 
+Из Git также исключены `bin/`, `obj/`, `TestResults/` и `coveragereport/` (см. `.gitignore`).
+
+## Внешний API: Open Food Facts
+
+Команда `lookup` получает справочную информацию о продукте из открытой базы
+[Open Food Facts](https://world.openfoodfacts.org/). HTTPS, JSON, ключ не требуется.
+Агент передаёт в заголовке `User-Agent` название проекта (по правилам сервиса).
+
+Запрос:
+
+    GET https://world.openfoodfacts.org/cgi/search.pl
+        ?search_terms=<query>&search_simple=1&action=process&json=1&page_size=1
+        &fields=product_name,brands,nutriscore_grade,categories,quantity
+
+Пример:
+
+    > lookup молоко
+    Найдено: «Молоко Простоквашино 2,5 % бут. пастеризованное 930мл» — бренд: Простоквашино, категория: ru:Молоко питьевое с массовой долей жира 2.5% пастеризованное, Nutri-Score: UNKNOWN, объём/вес: 930 ml.
+
+    > lookup asdfghjkl
+    [ошибка] API вернул HTTP 503 (Service Temporarily Unavailable). Попробуйте позже.
+
+Ошибки, которые агент различает и выводит отдельно (не завершая работу):
+
+- превышение таймаута (10 секунд);
+- сетевая ошибка (DNS, соединение);
+- некорректный HTTP-статус (4xx/5xx);
+- некорректный JSON или отсутствие обязательного поля `product_name`.
+
 ## Тестирование и покрытие
 
-В проекте настроены автоматические тесты с использованием фреймворка `xUnit`. (находясь в дирректории AI-agent-university/src)
+В проекте настроены автоматические тесты (`xUnit`). Запускаются из директории `src`:
 
 **Запуск тестов:**
 ```bash
 dotnet test
 ```
 
-Измерение покрытия строк:
+**Измерение покрытия строк:**
 
-Запустите тесты со сбором данных:
-
+Сбор данных во время прогона:
 ```bash
 dotnet test --collect:"XPlat Code Coverage"
 ```
-Сгенерируйте HTML-отчет (требуется пакет dotnet-reportgenerator-globaltool):
 
+Генерация HTML-отчёта (требуется `dotnet-reportgenerator-globaltool`):
 ```bash
-reportgenerator -reports:"tests/AiAgentUniversity.Tests/TestResults/**/coverage.cobertura.xml" -targetdir:"coveragereport" -reporttypes:Html
+dotnet tool install -g dotnet-reportgenerator-globaltool   # однократно
+reportgenerator -reports:"tests/AiAgentUniversity.Tests/TestResults/**/coverage.cobertura.xml" -targetdir:"coveragereport" -reporttypes:Html -assemblyfilters:"+AiAgentUniversity.Domain;+AiAgentUniversity.Data;-AiAgentUniversity.App;-AiAgentUniversity.Tests" -filefilters:"-**/Cli/**;-**/Program.cs"
 ```
-Откройте coveragereport/index.html в браузере. Текущее покрытие строк (Line Coverage) составляет >80%.
+
+Отчёт: `coveragereport/index.html`. Из расчёта исключены консольный интерфейс
+(`AiAgentUniversity.App`) и тестовый проект — считается только бизнес-логика,
+хранилище и код работы с API.
+Текущее покрытие строк (Line Coverage) составляет >80%.
 
 ## Проверки кода
 
@@ -131,7 +165,7 @@ reportgenerator -reports:"tests/AiAgentUniversity.Tests/TestResults/**/coverage.
 
 > dotnet format analyzers --verify-no-changes
 
-Примеры диалога
+## Примеры диалога
 
 Пример 1. Успешный сценарий
 
