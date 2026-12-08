@@ -7,8 +7,8 @@ public static class CommandParser
     public static ParsedCommand Parse(string line)
     {
         var tokens = Tokenize(line);
-        if (tokens.Count == 0) return new ParsedCommand(string.Empty, Array.Empty<string>());
-        return new ParsedCommand(tokens[0].ToLowerInvariant(), tokens.Skip(1).ToList());
+        if (tokens.Count == 0) return new ParsedCommand(string.Empty, Array.Empty<string>(), line);
+        return new ParsedCommand(tokens[0].ToLowerInvariant(), tokens.Skip(1).ToList(), line);
     }
 
     private static List<string> Tokenize(string line)
