@@ -10,15 +10,25 @@ public class CommandProcessor
     private static readonly string[] DateFormats = { "yyyy-MM-dd", "dd.MM.yyyy", "dd/MM/yyyy" };
     private readonly ProductService _service;
     private readonly IProductInfoProvider _productInfoProvider;
+    private readonly Func<IChatCompletionClient?> _chatClientFactory;
 
-    public CommandProcessor(ProductService service, IProductInfoProvider productInfoProvider)
+    private ChatSession? _chatSession;
+
+    public CommandProcessor(
+        ProductService service,
+        IProductInfoProvider productInfoProvider,
+        Func<IChatCompletionClient?>? chatClientFactory = null)
     {
         _service = service;
         _productInfoProvider = productInfoProvider;
+        _chatClientFactory = chatClientFactory ?? (() => null);
     }
 
     public async Task<CommandResult> ExecuteAsync(ParsedCommand cmd)
     {
+        if (_chatSession is not null)
+            return await HandleChatInputAsync(cmd).ConfigureAwait(false);
+
         try
         {
             return cmd.Name switch
@@ -32,7 +42,8 @@ public class CommandProcessor
                 "category" => Category(cmd.Args),
                 "find" => Find(cmd.Args),
                 "consume" => Consume(cmd.Args),
-                "lookup" => await LookupAsync(cmd.Args),
+                "lookup" => await LookupAsync(cmd.Args).ConfigureAwait(false),
+                "chat" => EnterChat(cmd.Args),
                 _ => CommandResult.Error($"неизвестная команда «{cmd.Name}». Введите `help`."),
             };
         }
@@ -51,6 +62,7 @@ public class CommandProcessor
         "  find <подстрока>                                 — поиск по названию",
         "  consume <id> <кол-во>                            — списать",
         "  lookup <название>                                — найти продукт во внешнем справочнике Open Food Facts",
+        "  chat                                             — режим диалога с языковой моделью (/clear — очистить историю, /exit — выход)",
         "  help                                             — эта справка",
         "  exit | quit                                      — завершить работу");
 
@@ -131,7 +143,10 @@ public class CommandProcessor
                 return CommandResult.Ok($"По запросу «{query}» ничего не найдено во внешнем справочнике.");
 
             var brand = string.IsNullOrWhiteSpace(info.Brand) ? "—" : info.Brand;
-            var nutriscore = string.IsNullOrWhiteSpace(info.Nutriscore) ? "—" : info.Nutriscore.ToUpperInvariant();
+            var nutriscore = string.IsNullOrWhiteSpace(info.Nutriscore)
+                             || info.Nutriscore.Equals("unknown", StringComparison.OrdinalIgnoreCase)
+                                 ? "—"
+                                 : info.Nutriscore.ToUpperInvariant();
             var category = string.IsNullOrWhiteSpace(info.Categories) ? "—" : info.Categories;
             var quantity = string.IsNullOrWhiteSpace(info.Quantity) ? "—" : info.Quantity;
 
@@ -154,6 +169,70 @@ public class CommandProcessor
         catch (ApiInvalidResponseException ex)
         {
             return CommandResult.Error($"некорректный ответ API: {ex.Message}");
+        }
+    }
+
+    private CommandResult EnterChat(IReadOnlyList<string> args)
+    {
+        if (args.Count != 0) return CommandResult.Error("использование: chat");
+
+        IChatCompletionClient? client;
+        try { client = _chatClientFactory(); }
+        catch (LlmConfigurationException ex) { return CommandResult.Error(ex.Message); }
+
+        if (client is null)
+            return CommandResult.Error(
+                "чат недоступен: не заданы переменные окружения LLM_BASE_URL, LLM_MODEL, LLM_API_KEY.");
+
+        _chatSession = new ChatSession(client);
+        return CommandResult.Ok(
+            "Чат запущен. Введите /clear для очистки истории или /exit для выхода. " +
+            "В режиме чата основные команды агента недоступны.");
+    }
+
+    private async Task<CommandResult> HandleChatInputAsync(ParsedCommand cmd)
+    {
+        var raw = cmd.RawLine;
+        if (string.IsNullOrWhiteSpace(raw)) return CommandResult.Ok();
+
+        var trimmed = raw.Trim();
+        if (trimmed.Equals("/exit", StringComparison.OrdinalIgnoreCase))
+        {
+            _chatSession = null;
+            return CommandResult.Ok("Выход из чата. Возврат к основным командам.");
+        }
+        if (trimmed.Equals("/clear", StringComparison.OrdinalIgnoreCase))
+        {
+            _chatSession!.Clear();
+            return CommandResult.Ok("История чата очищена.");
+        }
+        if (trimmed.StartsWith('/'))
+            return CommandResult.Error($"неизвестная команда чата «{trimmed}». Доступны: /clear, /exit.");
+
+        try
+        {
+            var reply = await _chatSession!.SendAsync(raw).ConfigureAwait(false);
+            return CommandResult.Ok(reply);
+        }
+        catch (LlmTimeoutException)
+        {
+            return CommandResult.Error("превышено время ожидания ответа от LLM. Попробуйте позже.");
+        }
+        catch (LlmNetworkException ex)
+        {
+            return CommandResult.Error($"сетевая ошибка: {ex.Message}");
+        }
+        catch (LlmStatusException ex)
+        {
+            return CommandResult.Error($"{ex.Message} Попробуйте позже.");
+        }
+        catch (LlmInvalidResponseException ex)
+        {
+            return CommandResult.Error($"некорректный ответ LLM: {ex.Message}");
+        }
+        catch (LlmEmptyResponseException ex)
+        {
+            return CommandResult.Error(ex.Message);
         }
     }
 
