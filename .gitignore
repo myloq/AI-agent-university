@@ -485,3 +485,5 @@ $RECYCLE.BIN/
 data.json
 TestResults/
 coveragereport/
+.env
+.env.*

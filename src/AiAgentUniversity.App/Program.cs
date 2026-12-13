@@ -1,5 +1,6 @@
 using System.Text;
 using AiAgentUniversity.App.Cli;
+using AiAgentUniversity.Data.Configuration;
 using AiAgentUniversity.Data.Providers;
 using AiAgentUniversity.Data.Storage;
 using AiAgentUniversity.Domain.Interfaces;
@@ -12,13 +13,25 @@ var dataPath = Path.Combine(Environment.CurrentDirectory, "data.json");
 IStorage storage = new JsonStorage(dataPath);
 var service = new ProductService(storage);
 
-// HttpClient создаём один раз на всё приложение.
-// Timeout ограничивает общее время на запрос (включая чтение ответа).
-// Проверка TLS-сертификата не отключается — используется стандартный HttpClientHandler.
+// Open Food Facts (ЛР 4)
 using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
 IProductInfoProvider productInfoProvider = new OpenFoodFactsProductInfoProvider(httpClient);
 
-var processor = new CommandProcessor(service, productInfoProvider);
+// LLM Chat Completions (ЛР 5)
+var llmConfig = LlmEnvironmentConfig.TryLoad();
+Func<IChatCompletionClient?> chatClientFactory;
+if (llmConfig is null)
+{
+    chatClientFactory = () => null;
+}
+else
+{
+    var (baseUrl, model, apiKey) = llmConfig;
+    var llmHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+    chatClientFactory = () => new OpenAiCompatibleChatClient(llmHttp, baseUrl, model, apiKey);
+}
+
+var processor = new CommandProcessor(service, productInfoProvider, chatClientFactory);
 var ui = new ConsoleUI();
 
 ui.PrintWelcome(dataPath);
